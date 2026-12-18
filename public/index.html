@@ -1,1 +1,189 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Valorant Store Checker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-[#0f1923] text-slate-100 min-h-screen font-sans">
+  <div class="max-w-5xl mx-auto px-4 py-8">
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-800 pb-5 mb-6">
+      <div>
+        <h1 class="text-3xl font-extrabold tracking-wider text-[#ff4655] uppercase">Valorant Store</h1>
+        <p class="text-sm text-slate-400 mt-1">Cek Daily Store & Night Market tanpa buka game di PC.</p>
+      </div>
+      <div id="countdownBox" class="hidden mt-4 sm:mt-0 bg-slate-900 border border-slate-700 px-4 py-2 rounded-lg text-right">
+        <div class="text-xs text-slate-400 uppercase tracking-wide">Reset dalam</div>
+        <div id="countdownTimer" class="text-xl font-mono font-bold text-[#ff4655]">00:00:00</div>
+      </div>
+    </div>
 
+    <!-- Form Auth -->
+    <div class="bg-[#1b2733] border border-slate-700/70 rounded-xl p-5 mb-8">
+      <div class="flex flex-col md:flex-row gap-3">
+        <select id="region" class="bg-[#0f1923] border border-slate-700 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#ff4655]">
+          <option value="ap" selected>AP (Indonesia / SEA)</option>
+          <option value="na">NA (North America)</option>
+          <option value="eu">EU (Europe)</option>
+          <option value="kr">KR (Korea)</option>
+        </select>
+
+        <input
+          id="authInput"
+          type="password"
+          placeholder="Tempel Redirect URL Riot atau SSID Cookie di sini..."
+          class="flex-1 bg-[#0f1923] border border-slate-700 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-[#ff4655]"
+        />
+
+        <button
+          id="checkBtn"
+          onclick="fetchStore()"
+          class="bg-[#ff4655] hover:bg-[#e03a48] transition font-bold px-6 py-2.5 rounded-lg text-sm uppercase tracking-wide"
+        >
+          Cek Store
+        </button>
+      </div>
+
+      <div class="mt-3 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+        <span>
+          Cara tercepat:
+          <a
+            href="https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&nonce=1&scope=account%20openid"
+            target="_blank"
+            class="text-[#ff4655] underline hover:text-red-400"
+          >
+            Login Riot di sini
+          </a>
+          → setelah halaman terbuka, salin seluruh URL di address bar browser lalu tempel di atas.
+        </span>
+      </div>
+
+      <div id="errorBox" class="hidden mt-3 bg-red-950/70 border border-red-700 text-red-200 text-sm px-4 py-2.5 rounded-lg"></div>
+    </div>
+
+    <!-- Daily Store Grid -->
+    <div id="dailySection" class="hidden">
+      <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-slate-200">Daily Offers</h2>
+      <div id="dailyGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10"></div>
+    </div>
+
+    <!-- Night Market Grid -->
+    <div id="nightMarketSection" class="hidden">
+      <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-amber-400">Night Market</h2>
+      <div id="nightMarketGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </div>
+  </div>
+
+  <script>
+    let timerInterval = null;
+
+    function startCountdown(seconds) {
+      clearInterval(timerInterval);
+      let remaining = seconds;
+      document.getElementById('countdownBox').classList.remove('hidden');
+
+      const update = () => {
+        if (remaining <= 0) {
+          document.getElementById('countdownTimer').textContent = '00:00:00';
+          clearInterval(timerInterval);
+          return;
+        }
+        const h = String(Math.floor(remaining / 3600)).padStart(2, '0');
+        const m = String(Math.floor((remaining % 3600) / 60)).padStart(2, '0');
+        const s = String(remaining % 60).padStart(2, '0');
+        document.getElementById('countdownTimer').textContent = `${h}:${m}:${s}`;
+        remaining--;
+      };
+
+      update();
+      timerInterval = setInterval(update, 1000);
+    }
+
+    async function fetchStore() {
+      const authInput = document.getElementById('authInput').value;
+      const region = document.getElementById('region').value;
+      const btn = document.getElementById('checkBtn');
+      const errorBox = document.getElementById('errorBox');
+
+      errorBox.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Memuat...';
+
+      try {
+        const res = await fetch('/api/store', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ authInput, region }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gagal mengambil data store.');
+
+        startCountdown(data.remainingSeconds);
+
+        // Render Daily Offers
+        const dailyGrid = document.getElementById('dailyGrid');
+        dailyGrid.innerHTML = data.dailyOffers
+          .map(
+            (skin) => `
+          <div class="bg-[#1b2733] border border-slate-700/80 rounded-xl p-4 flex flex-col justify-between hover:border-[#ff4655] transition">
+            <div class="h-32 flex items-center justify-center mb-4">
+              <img src="${skin.icon}" alt="${skin.name}" class="max-h-28 max-w-full object-contain drop-shadow-lg" />
+            </div>
+            <div>
+              <h3 class="font-bold text-sm text-white leading-snug mb-2">${skin.name}</h3>
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-bold text-[#ff4655]">${skin.price.toLocaleString('id-ID')} VP</span>
+                ${
+                  skin.video
+                    ? `<a href="${skin.video}" target="_blank" class="text-xs text-slate-400 hover:text-white underline">Preview</a>`
+                    : ''
+                }
+              </div>
+            </div>
+          </div>
+        `
+          )
+          .join('');
+        document.getElementById('dailySection').classList.remove('hidden');
+
+        // Render Night Market (jika aktif)
+        const nmSection = document.getElementById('nightMarketSection');
+        if (data.nightMarket) {
+          const nmGrid = document.getElementById('nightMarketGrid');
+          nmGrid.innerHTML = data.nightMarket.offers
+            .map(
+              (skin) => `
+            <div class="bg-[#1b2733] border border-amber-500/40 rounded-xl p-4 flex flex-col justify-between">
+              <div class="flex justify-between items-center mb-2">
+                <span class="bg-amber-500/20 text-amber-300 text-xs font-bold px-2 py-0.5 rounded">-${skin.discountPercent}%</span>
+                <span class="text-xs text-slate-400 line-through">${skin.originalPrice.toLocaleString('id-ID')} VP</span>
+              </div>
+              <div class="h-28 flex items-center justify-center my-2">
+                <img src="${skin.icon}" alt="${skin.name}" class="max-h-24 max-w-full object-contain" />
+              </div>
+              <div class="flex items-center justify-between mt-2">
+                <h3 class="font-bold text-sm text-white">${skin.name}</h3>
+                <span class="text-sm font-bold text-amber-400">${skin.discountPrice.toLocaleString('id-ID')} VP</span>
+              </div>
+            </div>
+          `
+            )
+            .join('');
+          nmSection.classList.remove('hidden');
+        } else {
+          nmSection.classList.add('hidden');
+        }
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Cek Store';
+      }
+    }
+  </script>
+</body>
+</html>
