@@ -10,40 +10,85 @@ app.use(express.static(path.join(__dirname, 'public')));
 const CLIENT_PLATFORM =
   'ew0KCSJwbGF0Zm9ybVR5cGUiOiAiUEMiLA0KCSJwbGF0Zm9ybU9TIjogIldpbmRvd3MiLA0KCSJwbGF0Zm9ybU9TVmVyc2lvbiI6ICIxMC4wLjE5MDQyLjEuMjU2LjY0Yml0IiwNCgkicGxhdGZvcm1DaGlwc2V0IjogIlVua25vd24iDQp9';
 const VP_CURRENCY_ID = '85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741';
+const SKIN_LEVEL_ITEM_TYPE_ID = 'e7c63390-eda7-46e0-bb7a-a6abdacd2433';
 
-// Cache sederhana untuk data skin & versi client agar tidak spam API
+// Cache data versi client, skin, dan grade (tier) selama 1 jam
 let cache = {
   version: null,
-  skinsMap: null,
+  levelToSkinMap: null,
   lastUpdated: 0,
 };
 
 async function getValorantMeta() {
   const ONE_HOUR = 3600 * 1000;
-  if (cache.version && cache.skinsMap && Date.now() - cache.lastUpdated < ONE_HOUR) {
+  if (cache.version && cache.levelToSkinMap && Date.now() - cache.lastUpdated < ONE_HOUR) {
     return cache;
   }
 
-  const [verRes, skinsRes] = await Promise.all([
+  const [verRes, weaponsRes, tiersRes] = await Promise.all([
     fetch('https://valorant-api.com/v1/version'),
-    fetch('https://valorant-api.com/v1/weapons/skinlevels'),
+    fetch('https://valorant-api.com/v1/weapons'),
+    fetch('https://valorant-api.com/v1/contenttiers'),
   ]);
 
   const verData = await verRes.json();
-  const skinsData = await skinsRes.json();
+  const weaponsData = await weaponsRes.json();
+  const tiersData = await tiersRes.json();
 
-  const skinsMap = {};
-  for (const skin of skinsData.data) {
-    skinsMap[skin.uuid.toLowerCase()] = {
-      name: skin.displayName,
-      icon: skin.displayIcon,
-      video: skin.streamedVideo,
+  // Mapping Grade / Tier (Select, Deluxe, Premium, Exclusive, Ultra)
+  const tiersMap = {};
+  for (const tier of tiersData.data) {
+    tiersMap[tier.uuid.toLowerCase()] = {
+      name: tier.devName,
+      displayName: tier.displayName,
+      rank: tier.rank, // 0=Select, 1=Deluxe, 2=Premium, 3=Exclusive, 4=Ultra
+      color: tier.highlightColor ? `#${tier.highlightColor.slice(0, 6)}` : '#64748b',
+      icon: tier.displayIcon || '',
     };
+  }
+
+  const defaultTier = {
+    name: 'Other',
+    displayName: 'Standard / Lainnya',
+    rank: -1,
+    color: '#64748b',
+    icon: '',
+  };
+
+  // Mapping setiap skin level UUID ke data skin induknya
+  const levelToSkinMap = {};
+  for (const weapon of weaponsData.data) {
+    for (const skin of weapon.skins || []) {
+      const baseLevel = skin.levels && skin.levels[0];
+      if (!baseLevel) continue;
+
+      const tier = skin.contentTierUuid
+        ? tiersMap[skin.contentTierUuid.toLowerCase()] || defaultTier
+        : defaultTier;
+
+      const skinInfo = {
+        skinUuid: skin.uuid.toLowerCase(),
+        baseLevelUuid: baseLevel.uuid.toLowerCase(),
+        name: skin.displayName,
+        weaponName: weapon.displayName,
+        icon:
+          skin.displayIcon ||
+          baseLevel.displayIcon ||
+          (skin.chromas && skin.chromas[0] && (skin.chromas[0].fullRender || skin.chromas[0].displayIcon)) ||
+          '',
+        video: baseLevel.streamedVideo || null,
+        tier,
+      };
+
+      for (const level of skin.levels) {
+        levelToSkinMap[level.uuid.toLowerCase()] = skinInfo;
+      }
+    }
   }
 
   cache = {
     version: verData.data.riotClientVersion,
-    skinsMap,
+    levelToSkinMap,
     lastUpdated: Date.now(),
   };
   return cache;
@@ -53,13 +98,11 @@ async function getValorantMeta() {
 async function extractAccessToken(input) {
   const trimmed = input.trim();
 
-  // Opsi A: Input berupa Redirect URL yang mengandung access_token
   const urlMatch = trimmed.match(/access_token=([^&]+)/);
   if (urlMatch) {
     return urlMatch[1];
   }
 
-  // Opsi B: Input berupa SSID cookie
   const authUrl =
     'https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&nonce=1&scope=account%20openid';
 
@@ -80,7 +123,6 @@ async function extractAccessToken(input) {
   return cookieMatch[1];
 }
 
-// Decode PUUID langsung dari payload JWT access_token
 function getPuuidFromToken(accessToken) {
   const payloadBase64 = accessToken.split('.')[1];
   const payloadJson = Buffer.from(payloadBase64, 'base64').toString('utf8');
@@ -112,21 +154,33 @@ app.post('/api/store', async (req, res) => {
     }
     const { entitlements_token: entitlementsToken } = await entRes.json();
 
-    // 2. Ambil metadata skin & versi client
-    const { version, skinsMap } = await getValorantMeta();
+    // 2. Ambil metadata skin, tier, & versi client
+    const { version, levelToSkinMap } = await getValorantMeta();
 
-    // 3. Panggil Riot Storefront API v3 (POST)
-    const storeRes = await fetch(`https://pd.${region}.a.pvp.net/store/v3/storefront/${puuid}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'X-Riot-Entitlements-JWT': entitlementsToken,
-        'X-Riot-ClientPlatform': CLIENT_PLATFORM,
-        'X-Riot-ClientVersion': version,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({}),
-    });
+    const riotHeaders = {
+      Authorization: `Bearer ${accessToken}`,
+      'X-Riot-Entitlements-JWT': entitlementsToken,
+      'X-Riot-ClientPlatform': CLIENT_PLATFORM,
+      'X-Riot-ClientVersion': version,
+      'Content-Type': 'application/json',
+    };
+
+    // 3. Panggil Storefront, Owned Skins (Entitlements), dan Katalog Harga (Offers) secara paralel
+    const [storeRes, ownedRes, offersRes] = await Promise.all([
+      fetch(`https://pd.${region}.a.pvp.net/store/v3/storefront/${puuid}`, {
+        method: 'POST',
+        headers: riotHeaders,
+        body: JSON.stringify({}),
+      }),
+      fetch(`https://pd.${region}.a.pvp.net/store/v1/entitlements/${puuid}/${SKIN_LEVEL_ITEM_TYPE_ID}`, {
+        method: 'GET',
+        headers: riotHeaders,
+      }),
+      fetch(`https://pd.${region}.a.pvp.net/store/v1/offers/`, {
+        method: 'GET',
+        headers: riotHeaders,
+      }),
+    ]);
 
     if (!storeRes.ok) {
       throw new Error(`Riot Store API error (${storeRes.status}). Cek apakah region akunmu sudah benar.`);
@@ -134,31 +188,33 @@ app.post('/api/store', async (req, res) => {
 
     const storeData = await storeRes.json();
 
-    // Format Daily Store (4 skin harian)
+    // Format Daily Store
     const panel = storeData.SkinsPanelLayout;
     const dailyOffers = (panel.SingleItemStoreOffers || []).map((offer) => {
       const skinId = offer.OfferID.toLowerCase();
-      const meta = skinsMap[skinId] || { name: 'Unknown Skin', icon: '', video: null };
+      const meta = levelToSkinMap[skinId] || { name: 'Unknown Skin', icon: '', video: null, tier: null };
       return {
         id: skinId,
         name: meta.name,
         icon: meta.icon,
         video: meta.video,
+        tier: meta.tier,
         price: offer.Cost ? offer.Cost[VP_CURRENCY_ID] : 0,
       };
     });
 
-    // Format Night Market (jika sedang aktif)
+    // Format Night Market
     let nightMarket = null;
     if (storeData.BonusStore && storeData.BonusStore.BonusStoreOffers) {
       nightMarket = {
         remainingSeconds: storeData.BonusStore.BonusStoreRemainingDurationInSeconds,
         offers: storeData.BonusStore.BonusStoreOffers.map((item) => {
           const skinId = item.Offer.OfferID.toLowerCase();
-          const meta = skinsMap[skinId] || { name: 'Unknown Skin', icon: '' };
+          const meta = levelToSkinMap[skinId] || { name: 'Unknown Skin', icon: '', tier: null };
           return {
             name: meta.name,
             icon: meta.icon,
+            tier: meta.tier,
             originalPrice: item.Offer.Cost[VP_CURRENCY_ID],
             discountPrice: item.DiscountCosts[VP_CURRENCY_ID],
             discountPercent: item.DiscountPercent,
@@ -167,10 +223,64 @@ app.post('/api/store', async (req, res) => {
       };
     }
 
+    // Format Inventory & Hitung Total VP
+    let inventory = { totalSkins: 0, totalVP: 0, pricedSkinsCount: 0, skins: [] };
+    if (ownedRes.ok) {
+      const ownedData = await ownedRes.json();
+      const priceMap = {};
+
+      if (offersRes.ok) {
+        const offersData = await offersRes.json();
+        for (const offer of offersData.Offers || []) {
+          if (offer.OfferID && offer.Cost && offer.Cost[VP_CURRENCY_ID]) {
+            priceMap[offer.OfferID.toLowerCase()] = offer.Cost[VP_CURRENCY_ID];
+          }
+        }
+      }
+
+      const seenSkins = new Set();
+      const ownedSkins = [];
+      let totalVP = 0;
+      let pricedSkinsCount = 0;
+
+      for (const item of ownedData.Entitlements || []) {
+        const skin = levelToSkinMap[item.ItemID.toLowerCase()];
+        if (!skin || seenSkins.has(skin.skinUuid)) continue;
+        if (skin.name.startsWith('Standard ')) continue;
+
+        seenSkins.add(skin.skinUuid);
+        const price = priceMap[skin.baseLevelUuid] || 0;
+        if (price > 0) {
+          totalVP += price;
+          pricedSkinsCount++;
+        }
+
+        ownedSkins.push({
+          id: skin.skinUuid,
+          name: skin.name,
+          weaponName: skin.weaponName,
+          icon: skin.icon,
+          price,
+          tier: skin.tier,
+        });
+      }
+
+      // Default sort: Grade tertinggi lalu harga tertinggi
+      ownedSkins.sort((a, b) => b.tier.rank - a.tier.rank || b.price - a.price);
+
+      inventory = {
+        totalSkins: ownedSkins.length,
+        totalVP,
+        pricedSkinsCount,
+        skins: ownedSkins,
+      };
+    }
+
     res.json({
       remainingSeconds: panel.SingleItemOffersRemainingDurationInSeconds,
       dailyOffers,
       nightMarket,
+      inventory,
     });
   } catch (err) {
     res.status(500).json({ error: err.message || 'Terjadi kesalahan pada server.' });
