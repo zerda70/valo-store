@@ -232,11 +232,28 @@ app.post('/api/store', async (req, res) => {
       if (offersRes.ok) {
         const offersData = await offersRes.json();
         for (const offer of offersData.Offers || []) {
-          if (offer.OfferID && offer.Cost && offer.Cost[VP_CURRENCY_ID]) {
-            priceMap[offer.OfferID.toLowerCase()] = offer.Cost[VP_CURRENCY_ID];
+          const vpCost = offer.Cost ? offer.Cost[VP_CURRENCY_ID] : 0;
+          if (!vpCost) continue;
+
+          if (offer.OfferID) {
+            priceMap[offer.OfferID.toLowerCase()] = vpCost;
+          }
+          for (const reward of offer.Rewards || []) {
+            if (reward.ItemID) {
+              priceMap[reward.ItemID.toLowerCase()] = vpCost;
+            }
           }
         }
       }
+
+      const hasRiotOffers = Object.keys(priceMap).length > 0;
+      const TIER_FALLBACK_VP = {
+        Select: { gun: 875, melee: 1750 },
+        Deluxe: { gun: 1275, melee: 2550 },
+        Premium: { gun: 1775, melee: 3550 },
+        Exclusive: { gun: 2175, melee: 4350 },
+        Ultra: { gun: 2475, melee: 4950 },
+      };
 
       const seenSkins = new Set();
       const ownedSkins = [];
@@ -244,12 +261,24 @@ app.post('/api/store', async (req, res) => {
       let pricedSkinsCount = 0;
 
       for (const item of ownedData.Entitlements || []) {
-        const skin = levelToSkinMap[item.ItemID.toLowerCase()];
+        const itemId = item.ItemID.toLowerCase();
+        const skin = levelToSkinMap[itemId];
         if (!skin || seenSkins.has(skin.skinUuid)) continue;
         if (skin.name.startsWith('Standard ')) continue;
 
         seenSkins.add(skin.skinUuid);
-        const price = priceMap[skin.baseLevelUuid] || 0;
+
+        // 1. Cek harga asli dari katalog Riot Offers
+        let price = priceMap[skin.baseLevelUuid] || priceMap[itemId] || 0;
+
+        // 2. Fallback: jika Riot Offers gagal/kosong, hitung estimasi dari Grade/Tier
+        if (price === 0 && !hasRiotOffers && TIER_FALLBACK_VP[skin.tier.name]) {
+          const isMelee = skin.weaponName.toLowerCase() === 'melee';
+          price = isMelee
+            ? TIER_FALLBACK_VP[skin.tier.name].melee
+            : TIER_FALLBACK_VP[skin.tier.name].gun;
+        }
+
         if (price > 0) {
           totalVP += price;
           pricedSkinsCount++;
