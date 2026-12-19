@@ -66,6 +66,14 @@ async function getValorantMeta() {
         ? tiersMap[skin.contentTierUuid.toLowerCase()] || defaultTier
         : defaultTier;
 
+      // Cari video preview dari level tertinggi (finisher/efek), fallback ke chromas
+      const videoLevel = [...skin.levels].reverse().find((lvl) => lvl.streamedVideo);
+      const videoChroma = (skin.chromas || []).find((c) => c.streamedVideo);
+      const previewVideo =
+        (videoLevel && videoLevel.streamedVideo) ||
+        (videoChroma && videoChroma.streamedVideo) ||
+        null;
+
       const skinInfo = {
         skinUuid: skin.uuid.toLowerCase(),
         baseLevelUuid: baseLevel.uuid.toLowerCase(),
@@ -76,7 +84,7 @@ async function getValorantMeta() {
           baseLevel.displayIcon ||
           (skin.chromas && skin.chromas[0] && (skin.chromas[0].fullRender || skin.chromas[0].displayIcon)) ||
           '',
-        video: baseLevel.streamedVideo || null,
+        video: previewVideo,
         tier,
       };
 
