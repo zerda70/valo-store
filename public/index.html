@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Valorant Store Checker</title>
+  <title>Valorant Store & Inventory</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-[#0f1923] text-slate-100 min-h-screen font-sans">
@@ -12,16 +12,16 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-800 pb-5 mb-6">
       <div>
         <h1 class="text-3xl font-extrabold tracking-wider text-[#ff4655] uppercase">Valorant Store</h1>
-        <p class="text-sm text-slate-400 mt-1">Cek Daily Store & Night Market tanpa buka game di PC.</p>
+        <p class="text-sm text-slate-400 mt-1">Cek Daily Store, Night Market, dan Inventory Skin tanpa buka game.</p>
       </div>
       <div id="countdownBox" class="hidden mt-4 sm:mt-0 bg-slate-900 border border-slate-700 px-4 py-2 rounded-lg text-right">
-        <div class="text-xs text-slate-400 uppercase tracking-wide">Reset dalam</div>
+        <div class="text-xs text-slate-400 uppercase tracking-wide">Reset Store dalam</div>
         <div id="countdownTimer" class="text-xl font-mono font-bold text-[#ff4655]">00:00:00</div>
       </div>
     </div>
 
     <!-- Form Auth -->
-    <div class="bg-[#1b2733] border border-slate-700/70 rounded-xl p-5 mb-8">
+    <div class="bg-[#1b2733] border border-slate-700/70 rounded-xl p-5 mb-6">
       <div class="flex flex-col md:flex-row gap-3">
         <select id="region" class="bg-[#0f1923] border border-slate-700 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#ff4655]">
           <option value="ap" selected>AP (Indonesia / SEA)</option>
@@ -42,42 +42,147 @@
           onclick="fetchStore()"
           class="bg-[#ff4655] hover:bg-[#e03a48] transition font-bold px-6 py-2.5 rounded-lg text-sm uppercase tracking-wide"
         >
-          Cek Store
+          Cek Akun
         </button>
       </div>
 
-      <div class="mt-3 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
-        <span>
-          Cara tercepat:
-          <a
-            href="https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&nonce=1&scope=account%20openid"
-            target="_blank"
-            class="text-[#ff4655] underline hover:text-red-400"
-          >
-            Login Riot di sini
-          </a>
-          → setelah halaman terbuka, salin seluruh URL di address bar browser lalu tempel di atas.
-        </span>
+      <div class="mt-3 text-xs text-slate-400">
+        Cara tercepat:
+        <a
+          href="https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&nonce=1&scope=account%20openid"
+          target="_blank"
+          class="text-[#ff4655] underline hover:text-red-400"
+        >
+          Login Riot di sini
+        </a>
+        → salin seluruh URL di address bar browser lalu tempel di atas.
       </div>
 
       <div id="errorBox" class="hidden mt-3 bg-red-950/70 border border-red-700 text-red-200 text-sm px-4 py-2.5 rounded-lg"></div>
     </div>
 
-    <!-- Daily Store Grid -->
-    <div id="dailySection" class="hidden">
-      <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-slate-200">Daily Offers</h2>
-      <div id="dailyGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10"></div>
+    <!-- Navigation Tabs -->
+    <div id="tabsBar" class="hidden flex gap-2 border-b border-slate-800 mb-6">
+      <button
+        id="tabStore"
+        onclick="switchTab('store')"
+        class="px-5 py-2.5 text-sm font-bold uppercase tracking-wider border-b-2 border-[#ff4655] text-white"
+      >
+        Store
+      </button>
+      <button
+        id="tabInventory"
+        onclick="switchTab('inventory')"
+        class="px-5 py-2.5 text-sm font-bold uppercase tracking-wider border-b-2 border-transparent text-slate-400 hover:text-white"
+      >
+        Inventory (<span id="invTabCount">0</span>)
+      </button>
     </div>
 
-    <!-- Night Market Grid -->
-    <div id="nightMarketSection" class="hidden">
-      <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-amber-400">Night Market</h2>
-      <div id="nightMarketGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    <!-- TAB 1: STORE -->
+    <div id="storeTabContent" class="hidden">
+      <div id="dailySection" class="mb-10">
+        <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-slate-200">Daily Offers</h2>
+        <div id="dailyGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+      </div>
+
+      <div id="nightMarketSection" class="hidden">
+        <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-amber-400">Night Market</h2>
+        <div id="nightMarketGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+    </div>
+
+    <!-- TAB 2: INVENTORY -->
+    <div id="inventoryTabContent" class="hidden">
+      <!-- Ringkasan Total Skin & VP -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <div class="bg-[#1b2733] border border-slate-700/80 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">Total Skin Dimiliki</div>
+          <div id="statTotalSkins" class="text-2xl font-extrabold text-white mt-1">0 Skin</div>
+        </div>
+        <div class="bg-[#1b2733] border border-slate-700/80 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">Estimasi Total VP</div>
+          <div id="statTotalVP" class="text-2xl font-extrabold text-[#ff4655] mt-1">0 VP</div>
+          <div id="statVPNote" class="text-[11px] text-slate-400 mt-1"></div>
+        </div>
+        <div class="bg-[#1b2733] border border-slate-700/80 rounded-xl p-4">
+          <div class="text-xs text-slate-400 uppercase tracking-wider">Filter Saat Ini</div>
+          <div id="statFiltered" class="text-2xl font-extrabold text-emerald-400 mt-1">0 Skin</div>
+          <div id="statFilteredVP" class="text-[11px] text-slate-400 mt-1">0 VP</div>
+        </div>
+      </div>
+
+      <!-- Kontrol Search, Filter Grade, & Sort -->
+      <div class="bg-[#1b2733] border border-slate-700/70 rounded-xl p-4 mb-6 flex flex-col md:flex-row gap-3">
+        <input
+          id="invSearch"
+          type="text"
+          oninput="renderInventory()"
+          placeholder="Cari nama skin atau senjata (misal: Vandal, Reaver)..."
+          class="flex-1 bg-[#0f1923] border border-slate-700 rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:border-[#ff4655]"
+        />
+
+        <select
+          id="invFilterGrade"
+          onchange="renderInventory()"
+          class="bg-[#0f1923] border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#ff4655]"
+        >
+          <option value="ALL">Semua Grade</option>
+          <option value="Ultra">Ultra</option>
+          <option value="Exclusive">Exclusive</option>
+          <option value="Premium">Premium</option>
+          <option value="Deluxe">Deluxe</option>
+          <option value="Select">Select</option>
+          <option value="Other">Lainnya</option>
+        </select>
+
+        <select
+          id="invSort"
+          onchange="renderInventory()"
+          class="bg-[#0f1923] border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#ff4655]"
+        >
+          <option value="grade-desc">Urutkan: Grade Tertinggi</option>
+          <option value="grade-asc">Urutkan: Grade Terendah</option>
+          <option value="vp-desc">Urutkan: VP Tertinggi</option>
+          <option value="vp-asc">Urutkan: VP Terendah</option>
+          <option value="name-asc">Urutkan: Nama (A-Z)</option>
+        </select>
+      </div>
+
+      <!-- Grid Inventory -->
+      <div id="inventoryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+      <div id="inventoryEmpty" class="hidden text-center text-slate-400 py-10 text-sm">
+        Tidak ada skin yang cocok dengan filter tersebut.
+      </div>
+
+      <p class="text-xs text-slate-500 mt-6">
+        *Estimasi VP dihitung dari harga satuan katalog Store Riot. Skin Battle Pass, Agent Gear, atau bundle eksklusif (misal Champions) yang tidak ada di katalog rotasi Store bernilai 0 VP.
+      </p>
     </div>
   </div>
 
   <script>
     let timerInterval = null;
+    let inventoryData = { totalSkins: 0, totalVP: 0, pricedSkinsCount: 0, skins: [] };
+
+    function switchTab(tab) {
+      const storeContent = document.getElementById('storeTabContent');
+      const invContent = document.getElementById('inventoryTabContent');
+      const tabStore = document.getElementById('tabStore');
+      const tabInv = document.getElementById('tabInventory');
+
+      if (tab === 'store') {
+        storeContent.classList.remove('hidden');
+        invContent.classList.add('hidden');
+        tabStore.className = 'px-5 py-2.5 text-sm font-bold uppercase tracking-wider border-b-2 border-[#ff4655] text-white';
+        tabInv.className = 'px-5 py-2.5 text-sm font-bold uppercase tracking-wider border-b-2 border-transparent text-slate-400 hover:text-white';
+      } else {
+        storeContent.classList.add('hidden');
+        invContent.classList.remove('hidden');
+        tabInv.className = 'px-5 py-2.5 text-sm font-bold uppercase tracking-wider border-b-2 border-[#ff4655] text-white';
+        tabStore.className = 'px-5 py-2.5 text-sm font-bold uppercase tracking-wider border-b-2 border-transparent text-slate-400 hover:text-white';
+      }
+    }
 
     function startCountdown(seconds) {
       clearInterval(timerInterval);
@@ -101,6 +206,78 @@
       timerInterval = setInterval(update, 1000);
     }
 
+    function renderInventory() {
+      const query = document.getElementById('invSearch').value.trim().toLowerCase();
+      const gradeFilter = document.getElementById('invFilterGrade').value;
+      const sortBy = document.getElementById('invSort').value;
+
+      let list = [...inventoryData.skins];
+
+      if (gradeFilter !== 'ALL') {
+        list = list.filter((s) => s.tier.name === gradeFilter);
+      }
+
+      if (query) {
+        list = list.filter(
+          (s) => s.name.toLowerCase().includes(query) || s.weaponName.toLowerCase().includes(query)
+        );
+      }
+
+      list.sort((a, b) => {
+        if (sortBy === 'grade-desc') return b.tier.rank - a.tier.rank || b.price - a.price;
+        if (sortBy === 'grade-asc') return a.tier.rank - b.tier.rank || a.price - b.price;
+        if (sortBy === 'vp-desc') return b.price - a.price || b.tier.rank - a.tier.rank;
+        if (sortBy === 'vp-asc') return a.price - b.price || a.tier.rank - b.tier.rank;
+        return a.name.localeCompare(b.name);
+      });
+
+      const filteredVP = list.reduce((sum, s) => sum + s.price, 0);
+      document.getElementById('statFiltered').textContent = `${list.length} Skin`;
+      document.getElementById('statFilteredVP').textContent = `${filteredVP.toLocaleString('id-ID')} VP`;
+
+      const grid = document.getElementById('inventoryGrid');
+      const empty = document.getElementById('inventoryEmpty');
+
+      if (list.length === 0) {
+        grid.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+
+      empty.classList.add('hidden');
+      grid.innerHTML = list
+        .map(
+          (skin) => `
+        <div
+          class="bg-[#1b2733] border border-slate-700/80 rounded-xl p-4 flex flex-col justify-between transition hover:border-slate-500"
+          style="border-top: 3px solid ${skin.tier.color};"
+        >
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">${skin.weaponName}</span>
+            <div class="flex items-center gap-1.5">
+              ${skin.tier.icon ? `<img src="${skin.tier.icon}" alt="${skin.tier.name}" class="w-4 h-4 object-contain" />` : ''}
+              <span class="text-[11px] font-bold" style="color: ${skin.tier.color};">${skin.tier.name}</span>
+            </div>
+          </div>
+
+          <div class="h-28 flex items-center justify-center my-2">
+            <img src="${skin.icon}" alt="${skin.name}" loading="lazy" class="max-h-24 max-w-full object-contain drop-shadow-lg" />
+          </div>
+
+          <div class="mt-2">
+            <h3 class="font-bold text-sm text-white leading-snug mb-1.5">${skin.name}</h3>
+            ${
+              skin.price > 0
+                ? `<span class="text-xs font-bold text-[#ff4655]">${skin.price.toLocaleString('id-ID')} VP</span>`
+                : `<span class="text-[11px] text-slate-400 bg-slate-800 px-2 py-0.5 rounded">BP / Eksklusif</span>`
+            }
+          </div>
+        </div>
+      `
+        )
+        .join('');
+    }
+
     async function fetchStore() {
       const authInput = document.getElementById('authInput').value;
       const region = document.getElementById('region').value;
@@ -119,18 +296,27 @@
         });
 
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Gagal mengambil data store.');
+        if (!res.ok) throw new Error(data.error || 'Gagal mengambil data.');
 
         startCountdown(data.remainingSeconds);
 
         // Render Daily Offers
-        const dailyGrid = document.getElementById('dailyGrid');
-        dailyGrid.innerHTML = data.dailyOffers
+        document.getElementById('dailyGrid').innerHTML = data.dailyOffers
           .map(
             (skin) => `
-          <div class="bg-[#1b2733] border border-slate-700/80 rounded-xl p-4 flex flex-col justify-between hover:border-[#ff4655] transition">
-            <div class="h-32 flex items-center justify-center mb-4">
-              <img src="${skin.icon}" alt="${skin.name}" class="max-h-28 max-w-full object-contain drop-shadow-lg" />
+          <div
+            class="bg-[#1b2733] border border-slate-700/80 rounded-xl p-4 flex flex-col justify-between hover:border-[#ff4655] transition"
+            style="${skin.tier ? `border-top: 3px solid ${skin.tier.color};` : ''}"
+          >
+            <div class="flex justify-end mb-1">
+              ${
+                skin.tier && skin.tier.icon
+                  ? `<img src="${skin.tier.icon}" title="${skin.tier.name}" class="w-4 h-4 object-contain" />`
+                  : ''
+              }
+            </div>
+            <div class="h-28 flex items-center justify-center mb-3">
+              <img src="${skin.icon}" alt="${skin.name}" class="max-h-24 max-w-full object-contain drop-shadow-lg" />
             </div>
             <div>
               <h3 class="font-bold text-sm text-white leading-snug mb-2">${skin.name}</h3>
@@ -147,13 +333,11 @@
         `
           )
           .join('');
-        document.getElementById('dailySection').classList.remove('hidden');
 
-        // Render Night Market (jika aktif)
+        // Render Night Market
         const nmSection = document.getElementById('nightMarketSection');
         if (data.nightMarket) {
-          const nmGrid = document.getElementById('nightMarketGrid');
-          nmGrid.innerHTML = data.nightMarket.offers
+          document.getElementById('nightMarketGrid').innerHTML = data.nightMarket.offers
             .map(
               (skin) => `
             <div class="bg-[#1b2733] border border-amber-500/40 rounded-xl p-4 flex flex-col justify-between">
@@ -176,12 +360,26 @@
         } else {
           nmSection.classList.add('hidden');
         }
+
+        // Update Inventory
+        inventoryData = data.inventory || { totalSkins: 0, totalVP: 0, pricedSkinsCount: 0, skins: [] };
+        document.getElementById('invTabCount').textContent = inventoryData.totalSkins;
+        document.getElementById('statTotalSkins').textContent = `${inventoryData.totalSkins} Skin`;
+        document.getElementById('statTotalVP').textContent = `${inventoryData.totalVP.toLocaleString('id-ID')} VP`;
+        document.getElementById('statVPNote').textContent =
+          `Dari ${inventoryData.pricedSkinsCount} skin berharga VP (${inventoryData.totalSkins - inventoryData.pricedSkinsCount} BP/Eksklusif)`;
+
+        renderInventory();
+
+        // Tampilkan Tabs & default ke Store
+        document.getElementById('tabsBar').classList.remove('hidden');
+        switchTab('store');
       } catch (err) {
         errorBox.textContent = err.message;
         errorBox.classList.remove('hidden');
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Cek Store';
+        btn.textContent = 'Cek Akun';
       }
     }
   </script>
