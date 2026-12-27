@@ -12,10 +12,10 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-800 pb-5 mb-6">
       <div>
         <h1 class="text-3xl font-extrabold tracking-wider text-[#ff4655] uppercase">Valorant Store</h1>
-        <p class="text-sm text-slate-400 mt-1">Cek Daily Store, Night Market, dan Inventory Skin tanpa buka game.</p>
+        <p class="text-sm text-slate-400 mt-1">Cek Bundle, Daily Store, Night Market, dan Inventory Skin tanpa buka game.</p>
       </div>
       <div id="countdownBox" class="hidden mt-4 sm:mt-0 bg-slate-900 border border-slate-700 px-4 py-2 rounded-lg text-right">
-        <div class="text-xs text-slate-400 uppercase tracking-wide">Reset Store dalam</div>
+        <div class="text-xs text-slate-400 uppercase tracking-wide">Reset Daily Store</div>
         <div id="countdownTimer" class="text-xl font-mono font-bold text-[#ff4655]">00:00:00</div>
       </div>
     </div>
@@ -81,13 +81,24 @@
 
     <!-- TAB 1: STORE -->
     <div id="storeTabContent" class="hidden">
+      <!-- Featured Bundles -->
+      <div id="bundlesSection" class="hidden mb-10">
+        <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-slate-200">Featured Bundles</h2>
+        <div id="bundlesList" class="space-y-6"></div>
+      </div>
+
+      <!-- Daily Offers -->
       <div id="dailySection" class="mb-10">
         <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-slate-200">Daily Offers</h2>
         <div id="dailyGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
       </div>
 
+      <!-- Night Market -->
       <div id="nightMarketSection" class="hidden">
-        <h2 class="text-lg font-bold uppercase tracking-wider mb-4 text-amber-400">Night Market</h2>
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-bold uppercase tracking-wider text-amber-400">Night Market</h2>
+          <span id="nmCountdown" class="text-xs font-mono text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-md"></span>
+        </div>
         <div id="nightMarketGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
       </div>
     </div>
@@ -162,8 +173,57 @@
   </div>
 
   <script>
-    let timerInterval = null;
+    let activeTimers = [];
     let inventoryData = { totalSkins: 0, totalVP: 0, pricedSkinsCount: 0, skins: [] };
+
+    function clearAllTimers() {
+      activeTimers.forEach((id) => clearInterval(id));
+      activeTimers = [];
+    }
+
+    function formatDuration(totalSeconds, includeDays = false) {
+      const sec = Math.max(0, Math.floor(totalSeconds));
+      const d = Math.floor(sec / 86400);
+      const h = String(Math.floor((sec % 86400) / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+
+      if (includeDays && d > 0) {
+        return `${d} Hari ${h}:${m}:${s}`;
+      }
+      const totalH = String(Math.floor(sec / 3600)).padStart(2, '0');
+      return `${totalH}:${m}:${s}`;
+    }
+
+    function startElementCountdown(elementId, seconds, includeDays = false, prefix = '') {
+      let remaining = seconds;
+      const el = document.getElementById(elementId);
+      if (!el) return;
+
+      const update = () => {
+        if (remaining <= 0) {
+          el.textContent = `${prefix}Berakhir`;
+          return false;
+        }
+        el.textContent = `${prefix}${formatDuration(remaining, includeDays)}`;
+        remaining--;
+        return true;
+      };
+
+      update();
+      const id = setInterval(() => {
+        if (!update()) clearInterval(id);
+      }, 1000);
+      activeTimers.push(id);
+    }
+
+    function toggleBundleItems(index) {
+      const box = document.getElementById(`bundleItems-${index}`);
+      const btn = document.getElementById(`bundleToggleBtn-${index}`);
+      if (!box || !btn) return;
+      const isHidden = box.classList.toggle('hidden');
+      btn.textContent = isHidden ? 'Lihat Isi Bundle ▼' : 'Sembunyikan Isi Bundle ▲';
+    }
 
     function switchTab(tab) {
       const storeContent = document.getElementById('storeTabContent');
@@ -184,26 +244,145 @@
       }
     }
 
-    function startCountdown(seconds) {
-      clearInterval(timerInterval);
-      let remaining = seconds;
-      document.getElementById('countdownBox').classList.remove('hidden');
+    function renderBundles(bundles) {
+      const section = document.getElementById('bundlesSection');
+      const list = document.getElementById('bundlesList');
 
-      const update = () => {
-        if (remaining <= 0) {
-          document.getElementById('countdownTimer').textContent = '00:00:00';
-          clearInterval(timerInterval);
-          return;
-        }
-        const h = String(Math.floor(remaining / 3600)).padStart(2, '0');
-        const m = String(Math.floor((remaining % 3600) / 60)).padStart(2, '0');
-        const s = String(remaining % 60).padStart(2, '0');
-        document.getElementById('countdownTimer').textContent = `${h}:${m}:${s}`;
-        remaining--;
-      };
+      if (!bundles || bundles.length === 0) {
+        section.classList.add('hidden');
+        list.innerHTML = '';
+        return;
+      }
 
-      update();
-      timerInterval = setInterval(update, 1000);
+      section.classList.remove('hidden');
+      list.innerHTML = bundles
+        .map((bundle, idx) => {
+          const hasDiscount = bundle.totalBasePrice > bundle.totalDiscountedPrice;
+          const savedVP = bundle.totalBasePrice - bundle.totalDiscountedPrice;
+
+          const itemsHtml = bundle.items
+            .map(
+              (item) => `
+            <div
+              class="bg-[#0f1923] border border-slate-700/70 rounded-lg p-3 flex flex-col justify-between"
+              style="${item.tier ? `border-top: 2px solid ${item.tier.color};` : ''}"
+            >
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold truncate">${item.type}</span>
+                ${
+                  item.isPromoItem || item.discountedPrice === 0
+                    ? `<span class="text-[10px] font-bold bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">BONUS</span>`
+                    : ''
+                }
+              </div>
+
+              <div class="h-20 flex items-center justify-center my-1.5">
+                ${
+                  item.icon
+                    ? `<img src="${item.icon}" alt="${item.name}" loading="lazy" class="max-h-16 max-w-full object-contain drop-shadow" />`
+                    : `<span class="text-xs italic text-slate-400 text-center px-2">"${item.name}"</span>`
+                }
+              </div>
+
+              <div>
+                <div class="text-xs font-bold text-white leading-snug mb-1 truncate" title="${item.name}">${item.name}</div>
+                <div class="flex items-center justify-between gap-1">
+                  <div class="flex items-center gap-1.5">
+                    ${
+                      item.discountedPrice === 0
+                        ? `<span class="text-xs font-bold text-emerald-400">GRATIS</span>`
+                        : `<span class="text-xs font-bold text-[#ff4655]">${item.discountedPrice.toLocaleString('id-ID')} VP</span>`
+                    }
+                    ${
+                      item.basePrice > item.discountedPrice
+                        ? `<span class="text-[10px] text-slate-500 line-through">${item.basePrice.toLocaleString('id-ID')}</span>`
+                        : ''
+                    }
+                  </div>
+                  ${
+                    item.video
+                      ? `<a href="${item.video}" target="_blank" class="text-[11px] text-slate-400 hover:text-white underline">Preview</a>`
+                      : ''
+                  }
+                </div>
+              </div>
+            </div>
+          `
+            )
+            .join('');
+
+          return `
+          <div class="bg-[#1b2733] border border-slate-700/80 rounded-xl overflow-hidden shadow-lg">
+            <!-- Hero Banner Bundle -->
+            <div class="relative min-h-[180px] sm:min-h-[210px] flex flex-col justify-between p-5 bg-slate-900">
+              ${
+                bundle.displayIcon
+                  ? `<img src="${bundle.displayIcon}" alt="${bundle.name}" class="absolute inset-0 w-full h-full object-cover opacity-55" />`
+                  : ''
+              }
+              <div class="absolute inset-0 bg-gradient-to-t from-[#0f1923] via-[#0f1923]/60 to-transparent"></div>
+
+              <!-- Baris Atas: Badge Countdown -->
+              <div class="relative z-10 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-bold uppercase tracking-widest bg-[#ff4655] text-white px-2.5 py-1 rounded">
+                  Featured Bundle
+                </span>
+                <div class="bg-slate-950/85 border border-slate-700 px-3 py-1.5 rounded-lg text-right">
+                  <div class="text-[10px] text-slate-400 uppercase tracking-wider">Tersedia Selama</div>
+                  <div id="bundleTimer-${idx}" class="text-sm font-mono font-bold text-amber-400">--:--:--</div>
+                </div>
+              </div>
+
+              <!-- Baris Bawah: Nama Bundle & Harga -->
+              <div class="relative z-10 mt-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <h3 class="text-2xl font-extrabold uppercase tracking-wide text-white drop-shadow">${bundle.name}</h3>
+                  ${bundle.subText ? `<p class="text-xs text-slate-300 mt-0.5">${bundle.subText}</p>` : ''}
+                </div>
+
+                <div class="sm:text-right">
+                  ${
+                    hasDiscount
+                      ? `<div class="text-xs text-slate-300">
+                           <span class="line-through text-slate-400 mr-1.5">${bundle.totalBasePrice.toLocaleString('id-ID')} VP</span>
+                           <span class="text-emerald-400 font-semibold">Hemat ${savedVP.toLocaleString('id-ID')} VP</span>
+                         </div>`
+                      : ''
+                  }
+                  <div class="text-2xl font-extrabold text-[#ff4655]">
+                    ${bundle.totalDiscountedPrice.toLocaleString('id-ID')} VP
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bar Toggle Isi Bundle -->
+            <div class="px-5 py-3 bg-[#15202b] border-t border-slate-700/70 flex items-center justify-between">
+              <span class="text-xs text-slate-400">${bundle.items.length} item di dalam bundle</span>
+              <button
+                id="bundleToggleBtn-${idx}"
+                onclick="toggleBundleItems(${idx})"
+                class="text-xs font-bold text-slate-200 hover:text-[#ff4655] transition"
+              >
+                ${idx === 0 ? 'Sembunyikan Isi Bundle ▲' : 'Lihat Isi Bundle ▼'}
+              </button>
+            </div>
+
+            <!-- Grid Isi Bundle (Bundle pertama otomatis terbuka) -->
+            <div id="bundleItems-${idx}" class="${idx === 0 ? '' : 'hidden'} p-4 bg-[#15202b] border-t border-slate-800">
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                ${itemsHtml}
+              </div>
+            </div>
+          </div>
+        `;
+        })
+        .join('');
+
+      // Jalankan live countdown untuk tiap bundle
+      bundles.forEach((bundle, idx) => {
+        startElementCountdown(`bundleTimer-${idx}`, bundle.remainingSeconds, true);
+      });
     }
 
     function renderInventory() {
@@ -266,11 +445,18 @@
 
           <div class="mt-2">
             <h3 class="font-bold text-sm text-white leading-snug mb-1.5">${skin.name}</h3>
-            ${
-              skin.price > 0
-                ? `<span class="text-xs font-bold text-[#ff4655]">${skin.price.toLocaleString('id-ID')} VP</span>`
-                : `<span class="text-[11px] text-slate-400 bg-slate-800 px-2 py-0.5 rounded">BP / Eksklusif</span>`
-            }
+            <div class="flex items-center justify-between">
+              ${
+                skin.price > 0
+                  ? `<span class="text-xs font-bold text-[#ff4655]">${skin.price.toLocaleString('id-ID')} VP</span>`
+                  : `<span class="text-[11px] text-slate-400 bg-slate-800 px-2 py-0.5 rounded">BP / Eksklusif</span>`
+              }
+              ${
+                skin.video
+                  ? `<a href="${skin.video}" target="_blank" class="text-xs text-slate-400 hover:text-white underline">Preview</a>`
+                  : ''
+              }
+            </div>
           </div>
         </div>
       `
@@ -298,7 +484,14 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Gagal mengambil data.');
 
-        startCountdown(data.remainingSeconds);
+        clearAllTimers();
+
+        // Countdown Daily Store
+        document.getElementById('countdownBox').classList.remove('hidden');
+        startElementCountdown('countdownTimer', data.remainingSeconds, false);
+
+        // Render Featured Bundles
+        renderBundles(data.bundles || []);
 
         // Render Daily Offers
         document.getElementById('dailyGrid').innerHTML = data.dailyOffers
@@ -357,6 +550,7 @@
             )
             .join('');
           nmSection.classList.remove('hidden');
+          startElementCountdown('nmCountdown', data.nightMarket.remainingSeconds, true, 'Sisa ');
         } else {
           nmSection.classList.add('hidden');
         }
@@ -385,3 +579,4 @@
   </script>
 </body>
 </html>
+W
