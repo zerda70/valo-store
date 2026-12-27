@@ -12,32 +12,54 @@ const CLIENT_PLATFORM =
 const VP_CURRENCY_ID = '85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741';
 const SKIN_LEVEL_ITEM_TYPE_ID = 'e7c63390-eda7-46e0-bb7a-a6abdacd2433';
 
-// Cache data versi client, skin, dan grade (tier) selama 1 jam
+// Cache data versi client, skin, tier, bundle, dan item kosmetik selama 1 jam
 let cache = {
   version: null,
   levelToSkinMap: null,
+  bundlesMap: null,
+  extraItemsMap: null,
   lastUpdated: 0,
 };
 
 async function getValorantMeta() {
   const ONE_HOUR = 3600 * 1000;
-  if (cache.version && cache.levelToSkinMap && Date.now() - cache.lastUpdated < ONE_HOUR) {
+  if (
+    cache.version &&
+    cache.levelToSkinMap &&
+    cache.bundlesMap &&
+    cache.extraItemsMap &&
+    Date.now() - cache.lastUpdated < ONE_HOUR
+  ) {
     return cache;
   }
 
-  const [verRes, weaponsRes, tiersRes] = await Promise.all([
-    fetch('https://valorant-api.com/v1/version'),
-    fetch('https://valorant-api.com/v1/weapons'),
-    fetch('https://valorant-api.com/v1/contenttiers'),
-  ]);
+  const [verRes, weaponsRes, tiersRes, bundlesRes, buddiesRes, cardsRes, spraysRes, titlesRes] =
+    await Promise.all([
+      fetch('https://valorant-api.com/v1/version'),
+      fetch('https://valorant-api.com/v1/weapons'),
+      fetch('https://valorant-api.com/v1/contenttiers'),
+      fetch('https://valorant-api.com/v1/bundles'),
+      fetch('https://valorant-api.com/v1/buddies'),
+      fetch('https://valorant-api.com/v1/playercards'),
+      fetch('https://valorant-api.com/v1/sprays'),
+      fetch('https://valorant-api.com/v1/playertitles'),
+    ]);
 
-  const verData = await verRes.json();
-  const weaponsData = await weaponsRes.json();
-  const tiersData = await tiersRes.json();
+  const [verData, weaponsData, tiersData, bundlesData, buddiesData, cardsData, spraysData, titlesData] =
+    await Promise.all([
+      verRes.json(),
+      weaponsRes.json(),
+      tiersRes.json(),
+      bundlesRes.json(),
+      buddiesRes.json(),
+      cardsRes.json(),
+      spraysRes.json(),
+      titlesRes.json(),
+    ]);
 
-  // Mapping Grade / Tier (Select, Deluxe, Premium, Exclusive, Ultra)
+  // 1. Mapping Grade / Tier (Select, Deluxe, Premium, Exclusive, Ultra)
   const tiersMap = {};
-  for (const tier of tiersData.data) {
+  for (const tier of tiersData.data || []) {
     tiersMap[tier.uuid.toLowerCase()] = {
       name: tier.devName,
       displayName: tier.displayName,
@@ -55,9 +77,9 @@ async function getValorantMeta() {
     icon: '',
   };
 
-  // Mapping setiap skin level UUID ke data skin induknya
+  // 2. Mapping setiap skin level UUID ke data skin induknya (termasuk video preview level tertinggi / chroma)
   const levelToSkinMap = {};
-  for (const weapon of weaponsData.data) {
+  for (const weapon of weaponsData.data || []) {
     for (const skin of weapon.skins || []) {
       const baseLevel = skin.levels && skin.levels[0];
       if (!baseLevel) continue;
@@ -66,7 +88,6 @@ async function getValorantMeta() {
         ? tiersMap[skin.contentTierUuid.toLowerCase()] || defaultTier
         : defaultTier;
 
-      // Cari video preview dari level tertinggi (finisher/efek), fallback ke chromas
       const videoLevel = [...skin.levels].reverse().find((lvl) => lvl.streamedVideo);
       const videoChroma = (skin.chromas || []).find((c) => c.streamedVideo);
       const previewVideo =
@@ -94,9 +115,66 @@ async function getValorantMeta() {
     }
   }
 
+  // 3. Mapping Bundles
+  const bundlesMap = {};
+  for (const b of bundlesData.data || []) {
+    bundlesMap[b.uuid.toLowerCase()] = {
+      name: b.displayName,
+      subText: b.displayNameSubText || '',
+      description: b.description || '',
+      displayIcon: b.displayIcon || b.displayIcon2 || '',
+      verticalPromoImage: b.verticalPromoImage || '',
+    };
+  }
+
+  // 4. Mapping Item Kosmetik Tambahan dalam Bundle (Buddy, Card, Spray, Title)
+  const extraItemsMap = {};
+
+  for (const buddy of buddiesData.data || []) {
+    const info = {
+      name: buddy.displayName,
+      type: 'Gun Buddy',
+      icon: buddy.displayIcon || '',
+    };
+    extraItemsMap[buddy.uuid.toLowerCase()] = info;
+    for (const lvl of buddy.levels || []) {
+      extraItemsMap[lvl.uuid.toLowerCase()] = {
+        name: lvl.displayName || buddy.displayName,
+        type: 'Gun Buddy',
+        icon: lvl.displayIcon || buddy.displayIcon || '',
+      };
+    }
+  }
+
+  for (const card of cardsData.data || []) {
+    extraItemsMap[card.uuid.toLowerCase()] = {
+      name: card.displayName,
+      type: 'Player Card',
+      icon: card.wideArt || card.displayIcon || card.largeArt || '',
+    };
+  }
+
+  for (const spray of spraysData.data || []) {
+    extraItemsMap[spray.uuid.toLowerCase()] = {
+      name: spray.displayName,
+      type: 'Spray',
+      icon: spray.fullTransparentIcon || spray.animationPng || spray.displayIcon || '',
+    };
+  }
+
+  for (const title of titlesData.data || []) {
+    extraItemsMap[title.uuid.toLowerCase()] = {
+      name: title.titleText || title.displayName || 'Player Title',
+      type: 'Player Title',
+      icon: '',
+    };
+  }
+
   cache = {
     version: verData.data.riotClientVersion,
     levelToSkinMap,
+    bundlesMap,
+    extraItemsMap,
     lastUpdated: Date.now(),
   };
   return cache;
@@ -162,8 +240,8 @@ app.post('/api/store', async (req, res) => {
     }
     const { entitlements_token: entitlementsToken } = await entRes.json();
 
-    // 2. Ambil metadata skin, tier, & versi client
-    const { version, levelToSkinMap } = await getValorantMeta();
+    // 2. Ambil metadata skin, tier, bundle, kosmetik, & versi client
+    const { version, levelToSkinMap, bundlesMap, extraItemsMap } = await getValorantMeta();
 
     const riotHeaders = {
       Authorization: `Bearer ${accessToken}`,
@@ -196,6 +274,89 @@ app.post('/api/store', async (req, res) => {
 
     const storeData = await storeRes.json();
 
+    // Format Featured Bundles
+    const featuredBundleSection = storeData.FeaturedBundle || {};
+    const rawBundles =
+      Array.isArray(featuredBundleSection.Bundles) && featuredBundleSection.Bundles.length > 0
+        ? featuredBundleSection.Bundles
+        : featuredBundleSection.Bundle
+          ? [featuredBundleSection.Bundle]
+          : [];
+
+    const bundles = rawBundles.map((bundle) => {
+      const assetId = (bundle.DataAssetID || '').toLowerCase();
+      const bundleMeta = bundlesMap[assetId] || {
+        name: 'Featured Bundle',
+        subText: '',
+        description: '',
+        displayIcon: '',
+        verticalPromoImage: '',
+      };
+
+      const items = (bundle.Items || []).map((entry) => {
+        const itemId = (entry.Item && entry.Item.ItemID ? entry.Item.ItemID : '').toLowerCase();
+        const skinMeta = levelToSkinMap[itemId];
+        const extraMeta = extraItemsMap[itemId];
+
+        if (skinMeta) {
+          return {
+            id: itemId,
+            name: skinMeta.name,
+            type: skinMeta.weaponName,
+            isSkin: true,
+            icon: skinMeta.icon,
+            video: skinMeta.video,
+            tier: skinMeta.tier,
+            basePrice: entry.BasePrice || 0,
+            discountedPrice: entry.DiscountedPrice ?? entry.BasePrice ?? 0,
+            discountPercent: Math.round((entry.DiscountPercent || 0) * 100),
+            isPromoItem: Boolean(entry.IsPromoItem),
+          };
+        }
+
+        return {
+          id: itemId,
+          name: extraMeta ? extraMeta.name : 'Bundle Item',
+          type: extraMeta ? extraMeta.type : 'Kosmetik',
+          isSkin: false,
+          icon: extraMeta ? extraMeta.icon : '',
+          video: null,
+          tier: null,
+          basePrice: entry.BasePrice || 0,
+          discountedPrice: entry.DiscountedPrice ?? entry.BasePrice ?? 0,
+          discountPercent: Math.round((entry.DiscountPercent || 0) * 100),
+          isPromoItem: Boolean(entry.IsPromoItem),
+        };
+      });
+
+      // Urutkan agar skin senjata muncul di depan, lalu kosmetik lain
+      items.sort((a, b) => Number(b.isSkin) - Number(a.isSkin) || b.basePrice - a.basePrice);
+
+      const fallbackBaseTotal = items.reduce((sum, i) => sum + i.basePrice, 0);
+      const fallbackDiscountTotal = items.reduce((sum, i) => sum + i.discountedPrice, 0);
+
+      const totalBasePrice =
+        (bundle.TotalBaseCost && bundle.TotalBaseCost[VP_CURRENCY_ID]) || fallbackBaseTotal;
+      const totalDiscountedPrice =
+        (bundle.TotalDiscountedCost && bundle.TotalDiscountedCost[VP_CURRENCY_ID]) ?? fallbackDiscountTotal;
+
+      return {
+        id: bundle.ID || assetId,
+        uuid: assetId,
+        name: bundleMeta.name,
+        subText: bundleMeta.subText,
+        displayIcon: bundleMeta.displayIcon,
+        remainingSeconds:
+          bundle.DurationRemainingInSeconds ??
+          featuredBundleSection.BundleRemainingDurationInSeconds ??
+          0,
+        totalBasePrice,
+        totalDiscountedPrice,
+        wholesaleOnly: Boolean(bundle.WholesaleOnly),
+        items,
+      };
+    });
+
     // Format Daily Store
     const panel = storeData.SkinsPanelLayout;
     const dailyOffers = (panel.SingleItemStoreOffers || []).map((offer) => {
@@ -218,10 +379,11 @@ app.post('/api/store', async (req, res) => {
         remainingSeconds: storeData.BonusStore.BonusStoreRemainingDurationInSeconds,
         offers: storeData.BonusStore.BonusStoreOffers.map((item) => {
           const skinId = item.Offer.OfferID.toLowerCase();
-          const meta = levelToSkinMap[skinId] || { name: 'Unknown Skin', icon: '', tier: null };
+          const meta = levelToSkinMap[skinId] || { name: 'Unknown Skin', icon: '', video: null, tier: null };
           return {
             name: meta.name,
             icon: meta.icon,
+            video: meta.video,
             tier: meta.tier,
             originalPrice: item.Offer.Cost[VP_CURRENCY_ID],
             discountPrice: item.DiscountCosts[VP_CURRENCY_ID],
@@ -297,6 +459,7 @@ app.post('/api/store', async (req, res) => {
           name: skin.name,
           weaponName: skin.weaponName,
           icon: skin.icon,
+          video: skin.video,
           price,
           tier: skin.tier,
         });
@@ -315,6 +478,7 @@ app.post('/api/store', async (req, res) => {
 
     res.json({
       remainingSeconds: panel.SingleItemOffersRemainingDurationInSeconds,
+      bundles,
       dailyOffers,
       nightMarket,
       inventory,
